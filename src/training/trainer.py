@@ -34,3 +34,5 @@ def train_agent(agent, X, y, cfg):
             agent.replay()
 
         print(f"Episode {ep+1}/{cfg.EPISODES}")
+
+        agent.save(cfg.MODEL_PATH)

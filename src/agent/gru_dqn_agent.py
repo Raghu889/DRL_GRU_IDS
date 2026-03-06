@@ -110,7 +110,8 @@ class GRU_DQN_Agent:
                        verbose=0)
 
     def save(self, path):
-
+        import os
+        os.makedirs(os.path.dirname(path), exist_ok=True)
         self.model.save_weights(path)
 
     def load(self, path):
