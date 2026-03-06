@@ -12,21 +12,23 @@ from src.agent.gru_dqn_agent import GRU_DQN_Agent
 
 
 def preprocess(df):
-    label_col = Config.LABEL_COL or [c for c in df.columns if df[c].nunique() == 2][0]
-
-    # Extract y — if only one unique label value (e.g. zero-day dataset is all attacks),
-    # LabelEncoder would wrongly map the single class to 0, so we read the raw value directly.
-    raw_labels = df[label_col].astype(str).unique()
-    if len(raw_labels) == 1:
-        # All samples belong to one class; determine if it's attack (1) or normal (0)
-        # by checking if the value looks like a positive/attack label
-        single_val = raw_labels[0].strip().lower()
-        y = np.ones(len(df), dtype=int) if single_val not in ("0", "normal", "benign") else np.zeros(len(df), dtype=int)
+    # Derive binary label:
+    # If a dedicated Label column exists, use it.
+    # Otherwise derive from Attack column: Benign=0, anything else=1.
+    if Config.LABEL_COL and Config.LABEL_COL in df.columns:
+        raw_labels = df[Config.LABEL_COL].astype(str).unique()
+        if len(raw_labels) == 1:
+            single_val = raw_labels[0].strip().lower()
+            y = np.ones(len(df), dtype=int) if single_val not in ("0", "normal", "benign") else np.zeros(len(df), dtype=int)
+        else:
+            le = LabelEncoder()
+            y = le.fit_transform(df[Config.LABEL_COL].astype(str))
+    elif Config.ATTACK_COL and Config.ATTACK_COL in df.columns:
+        y = (df[Config.ATTACK_COL].str.strip().str.lower() != "benign").astype(int).values
     else:
-        le = LabelEncoder()
-        y = le.fit_transform(df[label_col].astype(str))
+        raise ValueError("No label or attack column found in dataframe.")
 
-    drop_cols = [c for c in [label_col, Config.ATTACK_COL] if c in df.columns]
+    drop_cols = [c for c in Config.DROP_COLS + [Config.LABEL_COL, Config.ATTACK_COL] if c and c in df.columns]
     X = df.drop(columns=drop_cols).copy()
 
     for col in X.select_dtypes(include="object").columns:
@@ -69,23 +71,23 @@ def main():
 
     scaler = joblib.load("data/scaler/scaler.pkl")
 
-    # --- Train dataset ---
-    train_df = pd.read_csv("data/processed/train_dataset.csv")
-    X_train, y_train = preprocess(train_df)
-    X_train = scaler.transform(X_train)
+    # --- Test samples ---
+    test_df = pd.read_csv("data/processed/test_samples.csv")
+    X_test, y_test = preprocess(test_df)
+    X_test = scaler.transform(X_test)
 
     # --- Zero-day dataset ---
     zd_df = pd.read_excel("data/processed/zero_day_dataset.xlsx")
     X_zd, y_zd = preprocess(zd_df)
     X_zd = scaler.transform(X_zd)
 
-    agent = GRU_DQN_Agent(X_train.shape[1], Config)
+    agent = GRU_DQN_Agent(X_test.shape[1], Config)
     agent.load(Config.MODEL_PATH)
 
-    preds_train = agent.predict_batch(X_train)
+    preds_test = agent.predict_batch(X_test)
     preds_zd = agent.predict_batch(X_zd)
 
-    print_metrics("Train Dataset Results", y_train, preds_train)
+    print_metrics("Test Samples Results", y_test, preds_test)
     print_metrics("Zero-Day Dataset Results", y_zd, preds_zd)
 
 
